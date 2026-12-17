@@ -12,6 +12,19 @@
  },
  {
   "type": "function",
+  "name": "BUILDINGS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "CHUNK",
   "inputs": [],
   "outputs": [
@@ -64,6 +77,19 @@
  },
  {
   "type": "function",
+  "name": "ITEMS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "MAX_ENERGY",
   "inputs": [],
   "outputs": [
@@ -77,7 +103,7 @@
  },
  {
   "type": "function",
-  "name": "MAX_STOCK",
+  "name": "RECIPES",
   "inputs": [],
   "outputs": [
    {
@@ -90,7 +116,7 @@
  },
  {
   "type": "function",
-  "name": "OPEN_ENERGY",
+  "name": "TERRAINS",
   "inputs": [],
   "outputs": [
    {
@@ -103,33 +129,7 @@
  },
  {
   "type": "function",
-  "name": "OPEN_STONE",
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "",
-    "type": "uint32",
-    "internalType": "uint32"
-   }
-  ],
-  "stateMutability": "view"
- },
- {
-  "type": "function",
-  "name": "OPEN_WOOD",
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "",
-    "type": "uint32",
-    "internalType": "uint32"
-   }
-  ],
-  "stateMutability": "view"
- },
- {
-  "type": "function",
-  "name": "STOCK_EVERY",
+  "name": "TOOL_USES",
   "inputs": [],
   "outputs": [
    {
@@ -185,9 +185,43 @@
  {
   "type": "function",
   "name": "build",
-  "inputs": [],
+  "inputs": [
+   {
+    "name": "kind",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
   "outputs": [],
   "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "buildingsInfo",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "names",
+    "type": "string[]",
+    "internalType": "string[]"
+   },
+   {
+    "name": "items",
+    "type": "uint8[3][]",
+    "internalType": "uint8[3][]"
+   },
+   {
+    "name": "amounts",
+    "type": "uint32[3][]",
+    "internalType": "uint32[3][]"
+   },
+   {
+    "name": "values",
+    "type": "uint256[]",
+    "internalType": "uint256[]"
+   }
+  ],
+  "stateMutability": "pure"
  },
  {
   "type": "function",
@@ -253,7 +287,12 @@
     "internalType": "uint8[]"
    },
    {
-    "name": "house",
+    "name": "building",
+    "type": "uint8[]",
+    "internalType": "uint8[]"
+   },
+   {
+    "name": "owner",
     "type": "address[]",
     "internalType": "address[]"
    }
@@ -323,7 +362,81 @@
  },
  {
   "type": "function",
+  "name": "craft",
+  "inputs": [
+   {
+    "name": "recipe",
+    "type": "uint8",
+    "internalType": "uint8"
+   },
+   {
+    "name": "times",
+    "type": "uint32",
+    "internalType": "uint32"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "crafted",
+  "inputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "eat",
+  "inputs": [
+   {
+    "name": "item",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "elevation",
+  "inputs": [
+   {
+    "name": "x",
+    "type": "int32",
+    "internalType": "int32"
+   },
+   {
+    "name": "y",
+    "type": "int32",
+    "internalType": "int32"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "fish",
   "inputs": [],
   "outputs": [],
   "stateMutability": "nonpayable"
@@ -403,6 +516,43 @@
  },
  {
   "type": "function",
+  "name": "itemsInfo",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "names",
+    "type": "string[]",
+    "internalType": "string[]"
+   },
+   {
+    "name": "values",
+    "type": "uint32[]",
+    "internalType": "uint32[]"
+   }
+  ],
+  "stateMutability": "pure"
+ },
+ {
+  "type": "function",
+  "name": "itemsOf",
+  "inputs": [
+   {
+    "name": "who",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "items",
+    "type": "uint32[]",
+    "internalType": "uint32[]"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "join",
   "inputs": [
    {
@@ -426,19 +576,33 @@
   ],
   "outputs": [
    {
-    "name": "wood",
-    "type": "uint32",
-    "internalType": "uint32"
+    "name": "items",
+    "type": "uint32[]",
+    "internalType": "uint32[]"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "moisture",
+  "inputs": [
+   {
+    "name": "x",
+    "type": "int32",
+    "internalType": "int32"
    },
    {
-    "name": "stone",
-    "type": "uint32",
-    "internalType": "uint32"
-   },
+    "name": "y",
+    "type": "int32",
+    "internalType": "int32"
+   }
+  ],
+  "outputs": [
    {
-    "name": "food",
-    "type": "uint32",
-    "internalType": "uint32"
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
    }
   ],
   "stateMutability": "view"
@@ -517,6 +681,56 @@
  },
  {
   "type": "function",
+  "name": "recipes",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "rs",
+    "type": "tuple[]",
+    "internalType": "struct World.Recipe[]",
+    "components": [
+     {
+      "name": "in1",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "a1",
+      "type": "uint32",
+      "internalType": "uint32"
+     },
+     {
+      "name": "in2",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "a2",
+      "type": "uint32",
+      "internalType": "uint32"
+     },
+     {
+      "name": "out",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "n",
+      "type": "uint32",
+      "internalType": "uint32"
+     },
+     {
+      "name": "building",
+      "type": "uint8",
+      "internalType": "uint8"
+     }
+    ]
+   }
+  ],
+  "stateMutability": "pure"
+ },
+ {
+  "type": "function",
   "name": "region",
   "inputs": [
    {
@@ -552,7 +766,12 @@
     "internalType": "uint8[]"
    },
    {
-    "name": "house",
+    "name": "building",
+    "type": "uint8[]",
+    "internalType": "uint8[]"
+   },
+   {
+    "name": "owner",
     "type": "address[]",
     "internalType": "address[]"
    }
@@ -601,22 +820,12 @@
       "internalType": "uint8"
      },
      {
-      "name": "wood",
-      "type": "uint32",
-      "internalType": "uint32"
+      "name": "items",
+      "type": "uint32[]",
+      "internalType": "uint32[]"
      },
      {
-      "name": "stone",
-      "type": "uint32",
-      "internalType": "uint32"
-     },
-     {
-      "name": "food",
-      "type": "uint32",
-      "internalType": "uint32"
-     },
-     {
-      "name": "houses",
+      "name": "buildings",
       "type": "uint32",
       "internalType": "uint32"
      },
@@ -690,22 +899,12 @@
       "internalType": "uint8"
      },
      {
-      "name": "wood",
-      "type": "uint32",
-      "internalType": "uint32"
+      "name": "items",
+      "type": "uint32[]",
+      "internalType": "uint32[]"
      },
      {
-      "name": "stone",
-      "type": "uint32",
-      "internalType": "uint32"
-     },
-     {
-      "name": "food",
-      "type": "uint32",
-      "internalType": "uint32"
-     },
-     {
-      "name": "houses",
+      "name": "buildings",
       "type": "uint32",
       "internalType": "uint32"
      },
@@ -744,7 +943,7 @@
   ],
   "outputs": [
    {
-    "name": "",
+    "name": "s",
     "type": "uint256",
     "internalType": "uint256"
    }
@@ -783,10 +982,23 @@
    {
     "name": "",
     "type": "uint8",
-    "internalType": "enum World.Terrain"
+    "internalType": "uint8"
    }
   ],
   "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "terrainsInfo",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "names",
+    "type": "string[]",
+    "internalType": "string[]"
+   }
+  ],
+  "stateMutability": "pure"
  },
  {
   "type": "function",
@@ -815,9 +1027,33 @@
     "internalType": "uint8"
    },
    {
-    "name": "house",
+    "name": "building",
+    "type": "uint8",
+    "internalType": "uint8"
+   },
+   {
+    "name": "owner",
     "type": "address",
     "internalType": "address"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "toolWear",
+  "inputs": [
+   {
+    "name": "who",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint32[4]",
+    "internalType": "uint32[4]"
    }
   ],
   "stateMutability": "view"
@@ -831,6 +1067,12 @@
     "type": "address",
     "indexed": true,
     "internalType": "address"
+   },
+   {
+    "name": "item",
+    "type": "uint8",
+    "indexed": false,
+    "internalType": "uint8"
    }
   ],
   "anonymous": false
@@ -844,6 +1086,12 @@
     "type": "address",
     "indexed": true,
     "internalType": "address"
+   },
+   {
+    "name": "kind",
+    "type": "uint8",
+    "indexed": false,
+    "internalType": "uint8"
    },
    {
     "name": "x",
@@ -887,6 +1135,31 @@
  },
  {
   "type": "event",
+  "name": "Crafted",
+  "inputs": [
+   {
+    "name": "who",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "recipe",
+    "type": "uint8",
+    "indexed": false,
+    "internalType": "uint8"
+   },
+   {
+    "name": "times",
+    "type": "uint32",
+    "indexed": false,
+    "internalType": "uint32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
   "name": "Gathered",
   "inputs": [
    {
@@ -900,6 +1173,12 @@
     "type": "uint8",
     "indexed": false,
     "internalType": "uint8"
+   },
+   {
+    "name": "amount",
+    "type": "uint32",
+    "indexed": false,
+    "internalType": "uint32"
    },
    {
     "name": "x",
@@ -1124,6 +1403,25 @@
     "type": "bytes",
     "indexed": false,
     "internalType": "bytes"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "ToolBroke",
+  "inputs": [
+   {
+    "name": "who",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "item",
+    "type": "uint8",
+    "indexed": false,
+    "internalType": "uint8"
    }
   ],
   "anonymous": false
