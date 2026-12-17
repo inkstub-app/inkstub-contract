@@ -12,6 +12,32 @@
  },
  {
   "type": "function",
+  "name": "CHUNK",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "int32",
+    "internalType": "int32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "CLOSED",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "ENERGY_EVERY",
   "inputs": [],
   "outputs": [
@@ -19,6 +45,19 @@
     "name": "",
     "type": "uint32",
     "internalType": "uint32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "GENESIS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "int32",
+    "internalType": "int32"
    }
   ],
   "stateMutability": "view"
@@ -51,13 +90,39 @@
  },
  {
   "type": "function",
-  "name": "N",
+  "name": "OPEN_ENERGY",
   "inputs": [],
   "outputs": [
    {
     "name": "",
     "type": "uint8",
     "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "OPEN_STONE",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint32",
+    "internalType": "uint32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "OPEN_WOOD",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint32",
+    "internalType": "uint32"
    }
   ],
   "stateMutability": "view"
@@ -77,10 +142,184 @@
  },
  {
   "type": "function",
+  "name": "approve",
+  "inputs": [
+   {
+    "name": "module",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "ok",
+    "type": "bool",
+    "internalType": "bool"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "approved",
+  "inputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bool",
+    "internalType": "bool"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "build",
   "inputs": [],
   "outputs": [],
   "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "burnItems",
+  "inputs": [
+   {
+    "name": "item",
+    "type": "uint8",
+    "internalType": "uint8"
+   },
+   {
+    "name": "amount",
+    "type": "uint32",
+    "internalType": "uint32"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "burned",
+  "inputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "chunk",
+  "inputs": [
+   {
+    "name": "cx",
+    "type": "int32",
+    "internalType": "int32"
+   },
+   {
+    "name": "cy",
+    "type": "int32",
+    "internalType": "int32"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "terrain",
+    "type": "uint8[]",
+    "internalType": "uint8[]"
+   },
+   {
+    "name": "stock",
+    "type": "uint8[]",
+    "internalType": "uint8[]"
+   },
+   {
+    "name": "house",
+    "type": "address[]",
+    "internalType": "address[]"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "chunkOf",
+  "inputs": [
+   {
+    "name": "v",
+    "type": "int32",
+    "internalType": "int32"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "int32",
+    "internalType": "int32"
+   }
+  ],
+  "stateMutability": "pure"
+ },
+ {
+  "type": "function",
+  "name": "chunksCount",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "chunksPage",
+  "inputs": [
+   {
+    "name": "offset",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "limit",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "cx",
+    "type": "int32[]",
+    "internalType": "int32[]"
+   },
+   {
+    "name": "cy",
+    "type": "int32[]",
+    "internalType": "int32[]"
+   }
+  ],
+  "stateMutability": "view"
  },
  {
   "type": "function",
@@ -95,6 +334,25 @@
   "inputs": [],
   "outputs": [],
   "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "gathered",
+  "inputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
  },
  {
   "type": "function",
@@ -121,6 +379,30 @@
  },
  {
   "type": "function",
+  "name": "isOpen",
+  "inputs": [
+   {
+    "name": "cx",
+    "type": "int32",
+    "internalType": "int32"
+   },
+   {
+    "name": "cy",
+    "type": "int32",
+    "internalType": "int32"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bool",
+    "internalType": "bool"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "join",
   "inputs": [
    {
@@ -131,6 +413,35 @@
   ],
   "outputs": [],
   "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "moduleItems",
+  "inputs": [
+   {
+    "name": "module",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "wood",
+    "type": "uint32",
+    "internalType": "uint32"
+   },
+   {
+    "name": "stone",
+    "type": "uint32",
+    "internalType": "uint32"
+   },
+   {
+    "name": "food",
+    "type": "uint32",
+    "internalType": "uint32"
+   }
+  ],
+  "stateMutability": "view"
  },
  {
   "type": "function",
@@ -147,27 +458,86 @@
  },
  {
   "type": "function",
+  "name": "moveItems",
+  "inputs": [
+   {
+    "name": "from",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "to",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "item",
+    "type": "uint8",
+    "internalType": "uint8"
+   },
+   {
+    "name": "amount",
+    "type": "uint32",
+    "internalType": "uint32"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "note",
+  "inputs": [
+   {
+    "name": "text",
+    "type": "bytes",
+    "internalType": "bytes"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "openChunk",
+  "inputs": [
+   {
+    "name": "cx",
+    "type": "int32",
+    "internalType": "int32"
+   },
+   {
+    "name": "cy",
+    "type": "int32",
+    "internalType": "int32"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
   "name": "region",
   "inputs": [
    {
     "name": "x0",
-    "type": "uint8",
-    "internalType": "uint8"
+    "type": "int32",
+    "internalType": "int32"
    },
    {
     "name": "y0",
-    "type": "uint8",
-    "internalType": "uint8"
+    "type": "int32",
+    "internalType": "int32"
    },
    {
     "name": "w",
-    "type": "uint8",
-    "internalType": "uint8"
+    "type": "uint16",
+    "internalType": "uint16"
    },
    {
     "name": "h",
-    "type": "uint8",
-    "internalType": "uint8"
+    "type": "uint16",
+    "internalType": "uint16"
    }
   ],
   "outputs": [
@@ -217,13 +587,13 @@
      },
      {
       "name": "x",
-      "type": "uint8",
-      "internalType": "uint8"
+      "type": "int32",
+      "internalType": "int32"
      },
      {
       "name": "y",
-      "type": "uint8",
-      "internalType": "uint8"
+      "type": "int32",
+      "internalType": "int32"
      },
      {
       "name": "energy",
@@ -306,13 +676,13 @@
      },
      {
       "name": "x",
-      "type": "uint8",
-      "internalType": "uint8"
+      "type": "int32",
+      "internalType": "int32"
      },
      {
       "name": "y",
-      "type": "uint8",
-      "internalType": "uint8"
+      "type": "int32",
+      "internalType": "int32"
      },
      {
       "name": "energy",
@@ -396,30 +766,17 @@
  },
  {
   "type": "function",
-  "name": "size",
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "",
-    "type": "uint8",
-    "internalType": "uint8"
-   }
-  ],
-  "stateMutability": "pure"
- },
- {
-  "type": "function",
   "name": "terrainAt",
   "inputs": [
    {
     "name": "x",
-    "type": "uint8",
-    "internalType": "uint8"
+    "type": "int32",
+    "internalType": "int32"
    },
    {
     "name": "y",
-    "type": "uint8",
-    "internalType": "uint8"
+    "type": "int32",
+    "internalType": "int32"
    }
   ],
   "outputs": [
@@ -437,20 +794,20 @@
   "inputs": [
    {
     "name": "x",
-    "type": "uint8",
-    "internalType": "uint8"
+    "type": "int32",
+    "internalType": "int32"
    },
    {
     "name": "y",
-    "type": "uint8",
-    "internalType": "uint8"
+    "type": "int32",
+    "internalType": "int32"
    }
   ],
   "outputs": [
    {
     "name": "terrain",
     "type": "uint8",
-    "internalType": "enum World.Terrain"
+    "internalType": "uint8"
    },
    {
     "name": "stock",
@@ -490,15 +847,40 @@
    },
    {
     "name": "x",
-    "type": "uint8",
+    "type": "int32",
     "indexed": false,
-    "internalType": "uint8"
+    "internalType": "int32"
    },
    {
     "name": "y",
-    "type": "uint8",
+    "type": "int32",
     "indexed": false,
-    "internalType": "uint8"
+    "internalType": "int32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "ChunkOpened",
+  "inputs": [
+   {
+    "name": "by",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "cx",
+    "type": "int32",
+    "indexed": false,
+    "internalType": "int32"
+   },
+   {
+    "name": "cy",
+    "type": "int32",
+    "indexed": false,
+    "internalType": "int32"
    }
   ],
   "anonymous": false
@@ -521,15 +903,15 @@
    },
    {
     "name": "x",
-    "type": "uint8",
+    "type": "int32",
     "indexed": false,
-    "internalType": "uint8"
+    "internalType": "int32"
    },
    {
     "name": "y",
-    "type": "uint8",
+    "type": "int32",
     "indexed": false,
-    "internalType": "uint8"
+    "internalType": "int32"
    }
   ],
   "anonymous": false
@@ -538,6 +920,68 @@
   "type": "event",
   "name": "Gave",
   "inputs": [
+   {
+    "name": "from",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "to",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "item",
+    "type": "uint8",
+    "indexed": false,
+    "internalType": "uint8"
+   },
+   {
+    "name": "amount",
+    "type": "uint32",
+    "indexed": false,
+    "internalType": "uint32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "ItemsBurned",
+  "inputs": [
+   {
+    "name": "module",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "item",
+    "type": "uint8",
+    "indexed": false,
+    "internalType": "uint8"
+   },
+   {
+    "name": "amount",
+    "type": "uint32",
+    "indexed": false,
+    "internalType": "uint32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "ItemsMoved",
+  "inputs": [
+   {
+    "name": "module",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
    {
     "name": "from",
     "type": "address",
@@ -583,15 +1027,40 @@
    },
    {
     "name": "x",
-    "type": "uint8",
+    "type": "int32",
     "indexed": false,
-    "internalType": "uint8"
+    "internalType": "int32"
    },
    {
     "name": "y",
-    "type": "uint8",
+    "type": "int32",
     "indexed": false,
-    "internalType": "uint8"
+    "internalType": "int32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "ModuleApproved",
+  "inputs": [
+   {
+    "name": "resident",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "module",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "ok",
+    "type": "bool",
+    "indexed": false,
+    "internalType": "bool"
    }
   ],
   "anonymous": false
@@ -608,15 +1077,34 @@
    },
    {
     "name": "x",
-    "type": "uint8",
+    "type": "int32",
     "indexed": false,
-    "internalType": "uint8"
+    "internalType": "int32"
    },
    {
     "name": "y",
-    "type": "uint8",
+    "type": "int32",
     "indexed": false,
-    "internalType": "uint8"
+    "internalType": "int32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "Noted",
+  "inputs": [
+   {
+    "name": "module",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "text",
+    "type": "bytes",
+    "indexed": false,
+    "internalType": "bytes"
    }
   ],
   "anonymous": false

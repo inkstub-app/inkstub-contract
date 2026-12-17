@@ -7,7 +7,7 @@ import {World} from "../src/World.sol";
 contract DeployWorld is Script {
     function run() external returns (World w) {
         vm.startBroadcast();
-        w = new World(keccak256(unicode"墨洲 v1"));
+        w = new World(keccak256(unicode"墨洲 v2"));
         vm.stopBroadcast();
     }
 }
