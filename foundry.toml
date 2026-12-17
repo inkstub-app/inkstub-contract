@@ -4,6 +4,6 @@ out = "out"
 libs = ["lib"]
 evm_version = "cancun" # the Inkstub chain runs Cancun
 optimizer = true
-optimizer_runs = 200
+optimizer_runs = 20
 
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options

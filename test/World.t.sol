@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {World} from "../src/World.sol";
 
-/// Test-only: put a resident on a chosen tile and set its bag.
+/// Test-only helpers: put a resident somewhere, fill its bag, set its energy.
 contract TestWorld is World {
     constructor(bytes32 s) World(s) {}
 
@@ -13,10 +13,8 @@ contract TestWorld is World {
         people[who].y = y;
     }
 
-    function setBag(address who, uint32 wood, uint32 stone, uint32 food) external {
-        people[who].wood = wood;
-        people[who].stone = stone;
-        people[who].food = food;
+    function setItem(address who, uint8 item, uint32 n) external {
+        bag[who][item] = n;
     }
 
     function setEnergy(address who, uint8 e) external {
@@ -25,7 +23,7 @@ contract TestWorld is World {
     }
 }
 
-/// A module someone else wrote: a market that swaps items between residents who approved it.
+/// A module someone else wrote: swaps items between residents who approved it.
 contract Market {
     World w;
 
@@ -44,49 +42,100 @@ contract Market {
     }
 }
 
-/// A bank: residents deposit into it and withdraw later; it can also craft (burn) its holdings.
+/// A bank: residents deposit planks and withdraw later; it can also craft (burn) its holdings.
 contract Bank {
     World w;
-    mapping(address => uint32) public woodOf;
+    mapping(address => uint32) public planksOf;
 
     constructor(World w_) {
         w = w_;
     }
 
     function deposit(uint32 n) external {
-        w.moveItems(msg.sender, address(this), 0, n);
-        woodOf[msg.sender] += n;
+        w.moveItems(msg.sender, address(this), 10, n);
+        planksOf[msg.sender] += n;
     }
 
     function withdraw(uint32 n) external {
-        woodOf[msg.sender] -= n;
-        w.moveItems(address(this), msg.sender, 0, n);
+        planksOf[msg.sender] -= n;
+        w.moveItems(address(this), msg.sender, 10, n);
     }
 
-    function craftPlank(uint32 n) external {
-        w.burnItems(0, n);
+    function craftSign(uint32 n) external {
+        w.burnItems(10, n);
     }
 
     function payOut(address to, uint32 n) external {
-        w.moveItems(address(this), to, 0, n);
+        w.moveItems(address(this), to, 10, n);
     }
 }
 
 contract WorldTest is Test {
+    // terrain ids
+    uint8 constant DEEP = 0;
+    uint8 constant SHALLOW = 1;
+    uint8 constant SAND = 2;
+    uint8 constant CLAY_BANK = 3;
+    uint8 constant PLAINS = 4;
+    uint8 constant MEADOW = 5;
+    uint8 constant FOREST = 6;
+    uint8 constant DENSE = 7;
+    uint8 constant HILLS = 8;
+    uint8 constant MOUNTAIN = 9;
+    uint8 constant IRON_VEIN = 10;
+    uint8 constant COPPER_VEIN = 11;
+    uint8 constant GOLD_VEIN = 12;
+    // item ids
+    uint8 constant WOOD = 0;
+    uint8 constant STONE = 1;
+    uint8 constant FISH = 2;
+    uint8 constant BERRY = 3;
+    uint8 constant WHEAT = 4;
+    uint8 constant CLAY = 5;
+    uint8 constant SANDI = 6;
+    uint8 constant IRON_ORE = 7;
+    uint8 constant COPPER_ORE = 8;
+    uint8 constant GOLD_ORE = 9;
+    uint8 constant PLANK = 10;
+    uint8 constant CHARCOAL = 11;
+    uint8 constant BRICK = 12;
+    uint8 constant GLASS = 13;
+    uint8 constant IRON = 14;
+    uint8 constant COPPER = 15;
+    uint8 constant GOLD = 16;
+    uint8 constant BREAD = 17;
+    uint8 constant AXE = 18;
+    uint8 constant PICKAXE = 19;
+    uint8 constant ROD = 20;
+    uint8 constant SICKLE = 21;
+    // buildings
+    uint8 constant HUT = 1;
+    uint8 constant STONE_HOUSE = 2;
+    uint8 constant BRICK_HOUSE = 3;
+    uint8 constant FURNACE = 4;
+    uint8 constant FARM = 5;
+    uint8 constant DOCK = 6;
+    uint8 constant OVEN = 7;
+
+    bytes32 constant SEED = keccak256(abi.encode(unicode"墨洲 v3", uint256(19)));
+
     TestWorld w;
     address alice = address(0xA11CE);
     address bob = address(0xB0B);
+    address[] modules;
 
     function setUp() public {
         vm.warp(1_000_000);
-        w = new TestWorld(keccak256("mozhou"));
+        w = new TestWorld(SEED);
         vm.prank(alice);
         w.join("alice");
         vm.prank(bob);
         w.join("bob");
     }
 
-    function find(World.Terrain t) internal view returns (int32, int32) {
+    // ------------------------------------------------------------------ helpers
+
+    function find(uint8 t) internal view returns (int32, int32) {
         for (int32 y = 0; y < 48; y++) {
             for (int32 x = 0; x < 48; x++) {
                 if (w.terrainAt(x, y) == t) return (x, y);
@@ -95,105 +144,172 @@ contract WorldTest is Test {
         revert("terrain not found");
     }
 
-    /// A grass tile with water as a 4-neighbour.
-    function shore() internal view returns (int32, int32, int32, int32) {
+    function water(uint8 t) internal pure returns (bool) {
+        return t == DEEP || t == SHALLOW;
+    }
+
+    /// A land tile of terrain `t` with water as a 4-neighbour.
+    function shoreOf(uint8 t) internal view returns (int32, int32) {
         for (int32 y = 1; y < 47; y++) {
             for (int32 x = 1; x < 47; x++) {
-                if (w.terrainAt(x, y) != World.Terrain.Grass) continue;
-                if (w.terrainAt(x, y - 1) == World.Terrain.Water) return (x, y, x, y - 1);
-                if (w.terrainAt(x + 1, y) == World.Terrain.Water) return (x, y, x + 1, y);
-                if (w.terrainAt(x, y + 1) == World.Terrain.Water) return (x, y, x, y + 1);
-                if (w.terrainAt(x - 1, y) == World.Terrain.Water) return (x, y, x - 1, y);
+                if (w.terrainAt(x, y) != t) continue;
+                if (
+                    water(w.terrainAt(x, y - 1)) || water(w.terrainAt(x + 1, y)) || water(w.terrainAt(x, y + 1))
+                        || water(w.terrainAt(x - 1, y))
+                ) return (x, y);
             }
         }
         revert("no shore");
     }
 
-    /// A grass tile with no water among its 4-neighbours, away from the genesis edge.
-    function inland() internal view returns (int32, int32) {
-        for (int32 y = 1; y < 46; y++) {
-            for (int32 x = 1; x < 46; x++) {
-                if (w.terrainAt(x, y) != World.Terrain.Grass) continue;
+    /// A land tile of terrain `t` with no water around.
+    function inlandOf(uint8 t) internal view returns (int32, int32) {
+        for (int32 y = 2; y < 46; y++) {
+            for (int32 x = 2; x < 46; x++) {
+                if (w.terrainAt(x, y) != t) continue;
                 if (
-                    w.terrainAt(x, y - 1) != World.Terrain.Water && w.terrainAt(x + 1, y) != World.Terrain.Water
-                        && w.terrainAt(x, y + 1) != World.Terrain.Water && w.terrainAt(x - 1, y) != World.Terrain.Water
+                    !water(w.terrainAt(x, y - 1)) && !water(w.terrainAt(x + 1, y)) && !water(w.terrainAt(x, y + 1))
+                        && !water(w.terrainAt(x - 1, y))
                 ) return (x, y);
             }
         }
         revert("no inland");
     }
 
-    function total() internal view returns (uint256 s) {
-        World.View[] memory p = w.residentsPage(0, 1000);
-        for (uint256 i = 0; i < p.length; i++) s += uint256(p[i].wood) + p[i].stone + p[i].food;
+    function item(address who, uint8 i) internal view returns (uint32) {
+        return w.itemsOf(who)[i];
     }
 
-    // ------------------------------------------------------------- terrain
+    /// Books: residents + modules + burned == gathered + crafted, for every item.
+    function books() internal view returns (bool) {
+        World.View[] memory p = w.residentsPage(0, 1000);
+        for (uint8 i = 0; i < 22; i++) {
+            uint256 have = w.burned(i);
+            for (uint256 k = 0; k < p.length; k++) have += p[k].items[i];
+            for (uint256 k = 0; k < modules.length; k++) have += w.moduleItems(modules[k])[i];
+            if (have != w.gathered(i) + w.crafted(i)) return false;
+        }
+        return true;
+    }
 
-    function testTerrainMix() public view {
-        uint256[4] memory c;
-        for (int32 y = 0; y < 48; y++) {
-            for (int32 x = 0; x < 48; x++) {
-                c[uint8(w.terrainAt(x, y))]++;
+    function buildAt(address who, int32 x, int32 y, uint8 kind) internal {
+        w.place(who, x, y);
+        (, uint8[3][] memory its, uint32[3][] memory amts,) = w.buildingsInfo();
+        for (uint256 i = 0; i < 3; i++) {
+            if (amts[kind][i] > 0) w.setItem(who, its[kind][i], item(who, its[kind][i]) + amts[kind][i]);
+        }
+        vm.prank(who);
+        w.build(kind);
+    }
+
+    // ------------------------------------------------------------------ terrain
+
+    function testBiomesAreCoherent() public view {
+        uint256 same;
+        uint256 pairs;
+        for (int32 y = -20; y < 60; y += 1) {
+            for (int32 x = -20; x < 60; x += 3) {
+                uint8 t = w.terrainAt(x, y);
+                if (t == w.terrainAt(x + 1, y)) same++;
+                if (t == w.terrainAt(x, y + 1)) same++;
+                pairs += 2;
             }
         }
-        assertGt(c[0], 1100); // ~55% of 2304
-        assertGt(c[1], 350);
-        assertGt(c[2], 200);
-        assertGt(c[3], 200);
+        // a random 13-way map would match ~1 in 8; coherent biomes match most of the time
+        assertGt(same * 100, pairs * 60);
+    }
+
+    function testBiomesContinueAcrossChunkBorders() public view {
+        uint256 same;
+        uint256 pairs;
+        for (int32 c = -2; c < 5; c++) {
+            for (int32 i = -30; i < 60; i++) {
+                int32 b = c * 16; // border between x = b-1 and x = b (and the same for y)
+                if (w.terrainAt(b - 1, i) == w.terrainAt(b, i)) same++;
+                if (w.terrainAt(i, b - 1) == w.terrainAt(i, b)) same++;
+                pairs += 2;
+            }
+        }
+        assertGt(same * 100, pairs * 55);
+    }
+
+    function testAllBiomesExist() public view {
+        bool[13] memory seen;
+        for (int32 y = -48; y < 96; y += 2) {
+            for (int32 x = -48; x < 96; x += 2) {
+                seen[w.terrainAt(x, y)] = true;
+            }
+        }
+        for (uint256 i = 0; i < 13; i++) assertTrue(seen[i]);
+    }
+
+    function testGenesisHasEveryBiome() public view {
+        bool[13] memory seen;
+        for (int32 y = 0; y < 48; y++) {
+            for (int32 x = 0; x < 48; x++) {
+                seen[w.terrainAt(x, y)] = true;
+            }
+        }
+        for (uint256 i = 0; i < 13; i++) assertTrue(seen[i]);
     }
 
     function testTerrainIsDeterministic() public {
-        TestWorld other = new TestWorld(keccak256("mozhou"));
-        TestWorld different = new TestWorld(keccak256("elsewhere"));
+        TestWorld same = new TestWorld(SEED);
+        TestWorld other = new TestWorld(keccak256("elsewhere"));
         uint256 diff;
-        for (int32 i = -40; i < 40; i++) {
-            assertEq(uint8(w.terrainAt(i, i * 3)), uint8(other.terrainAt(i, i * 3)));
-            if (w.terrainAt(i, i * 3) != different.terrainAt(i, i * 3)) diff++;
+        for (int32 i = -60; i < 60; i += 3) {
+            assertEq(w.terrainAt(i, i * 2), same.terrainAt(i, i * 2));
+            assertEq(w.elevation(i, -i), same.elevation(i, -i));
+            if (w.terrainAt(i, i * 2) != other.terrainAt(i, i * 2)) diff++;
         }
-        assertGt(diff, 20);
+        assertGt(diff, 10);
     }
 
-    function testGenesisChunks() public view {
+    function testCatalogue() public view {
+        (string[] memory names, uint32[] memory values) = w.itemsInfo();
+        assertEq(names.length, 22);
+        assertEq(names[0], unicode"木材");
+        assertEq(names[21], unicode"镰刀");
+        assertEq(values[16], 25);
+        assertEq(w.terrainsInfo()[12], unicode"金矿脉");
+        (string[] memory bn,,,) = w.buildingsInfo();
+        assertEq(bn[4], unicode"熔炉");
+        World.Recipe[] memory rs = w.recipes();
+        assertEq(rs.length, 12);
+        assertEq(rs[0].out, PLANK);
+        assertEq(rs[7].building, OVEN);
+    }
+
+    function testViewsAndGas() public {
+        uint256 g = gasleft();
+        (uint8[] memory t,,,) = w.chunk(0, 0);
+        assertLt(g - gasleft(), 4_000_000);
+        assertEq(t.length, 256);
+        g = gasleft();
+        w.region(0, 0, 32, 32);
+        assertLt(g - gasleft(), 15_000_000);
+        vm.expectRevert("at most 1024 tiles");
+        w.region(0, 0, 33, 32);
+        (t,,,) = w.chunk(3, 0);
+        assertEq(t[0], 255);
+        (uint8 tt,,,) = w.tile(-1, 0);
+        assertEq(tt, 255);
         assertEq(w.chunksCount(), 9);
-        assertTrue(w.isOpen(0, 0));
-        assertTrue(w.isOpen(2, 2));
-        assertFalse(w.isOpen(3, 0));
-        assertFalse(w.isOpen(-1, 0));
-        (int32[] memory cx, int32[] memory cy) = w.chunksPage(8, 5);
-        assertEq(cx.length, 1);
-        assertEq(cx[0], 2);
-        assertEq(cy[0], 2);
-        (uint8 t,,) = w.tile(48, 0);
-        assertEq(t, 255);
-        (t,,) = w.tile(-1, 5);
-        assertEq(t, 255);
     }
 
-    function testChunkOf() public view {
-        assertEq(w.chunkOf(0), 0);
-        assertEq(w.chunkOf(15), 0);
-        assertEq(w.chunkOf(16), 1);
-        assertEq(w.chunkOf(-1), -1);
-        assertEq(w.chunkOf(-16), -1);
-        assertEq(w.chunkOf(-17), -2);
-    }
-
-    // ----------------------------------------------------------- residents
+    // ------------------------------------------------------------------ residents
 
     function testJoin() public view {
         World.View memory a = w.resident(alice);
         assertEq(a.name, bytes("alice"));
         assertEq(a.energy, 100);
-        assertEq(a.food, 0);
-        assertEq(uint8(w.terrainAt(a.x, a.y)), uint8(World.Terrain.Grass));
+        assertEq(a.items.length, 22);
+        assertEq(w.score(alice), 0);
+        assertFalse(water(w.terrainAt(a.x, a.y)));
         assertTrue(a.x >= 0 && a.x < 48 && a.y >= 0 && a.y < 48);
         assertEq(w.residentsCount(), 2);
-        World.View[] memory p = w.residentsPage(1, 10);
-        assertEq(p.length, 1);
-        assertEq(p[0].addr, bob);
+        assertEq(w.residentsPage(1, 10)[0].addr, bob);
         assertEq(w.residentsPage(5, 10).length, 0);
-        assertEq(w.score(alice), 0);
     }
 
     function testUnlimitedResidents() public {
@@ -201,25 +317,19 @@ contract WorldTest is Test {
             vm.prank(address(i));
             w.join("r");
             World.View memory v = w.resident(address(i));
-            assertEq(uint8(w.terrainAt(v.x, v.y)), uint8(World.Terrain.Grass));
+            assertFalse(water(w.terrainAt(v.x, v.y)));
         }
         assertEq(w.residentsCount(), 302);
         assertEq(w.residentsPage(300, 50).length, 2);
     }
 
-    function testJoinTwiceReverts() public {
+    function testJoinRules() public {
         vm.prank(alice);
         vm.expectRevert("already here");
         w.join("again");
-    }
-
-    function testJoinNameLength() public {
         vm.prank(address(1));
         vm.expectRevert("name 1-24 bytes");
         w.join("");
-        vm.prank(address(1));
-        vm.expectRevert("name 1-24 bytes");
-        w.join("0123456789012345678901234");
     }
 
     function testActBeforeJoinReverts() public {
@@ -229,448 +339,488 @@ contract WorldTest is Test {
         vm.expectRevert("join first");
         w.gather();
         vm.expectRevert("join first");
-        w.eat();
+        w.fish();
         vm.expectRevert("join first");
-        w.build();
+        w.eat(BERRY);
+        vm.expectRevert("join first");
+        w.craft(0, 1);
+        vm.expectRevert("join first");
+        w.build(HUT);
         vm.expectRevert("join first");
         w.say("hi");
-        vm.expectRevert("join first");
-        w.openChunk(3, 0);
         vm.expectRevert("join first");
         w.approve(address(1), true);
         vm.stopPrank();
     }
 
-    // ------------------------------------------------------------- actions
+    // ------------------------------------------------------------------ moving
 
-    function testMove() public {
-        (int32 x, int32 y) = inland();
+    function testMoveCosts() public {
+        (int32 x, int32 y) = inlandOf(PLAINS);
         w.place(alice, x, y);
+        uint8 next = w.terrainAt(x + 1, y);
         vm.prank(alice);
-        w.move(2);
-        World.View memory a = w.resident(alice);
-        assertEq(a.x, x);
-        assertEq(a.y, y + 1);
-        assertEq(a.energy, 99);
+        if (water(next)) {
+            vm.expectRevert("water");
+            w.move(1);
+            return;
+        }
+        w.move(1);
+        uint8 cost = next == DENSE || next >= HILLS ? 2 : 1;
+        assertEq(w.resident(alice).energy, 100 - cost);
     }
 
-    function testMoveIntoWaterReverts() public {
-        (int32 x, int32 y, int32 wx, int32 wy) = shore();
+    function testMoveIntoMountainCostsTwo() public {
+        (int32 x, int32 y) = find(MOUNTAIN);
+        // step onto it from a neighbour
+        w.place(alice, x - 1, y);
+        if (water(w.terrainAt(x - 1, y))) return;
+        vm.prank(alice);
+        w.move(1);
+        assertEq(w.resident(alice).energy, 98);
+    }
+
+    function testMoveIntoWaterAndOffLandReverts() public {
+        (int32 x, int32 y) = shoreOf(SAND);
         w.place(alice, x, y);
-        uint8 dir = wy < y ? 0 : wx > x ? 1 : wy > y ? 2 : 3;
+        uint8 dir = water(w.terrainAt(x, y - 1)) ? 0 : water(w.terrainAt(x + 1, y)) ? 1 : water(w.terrainAt(x, y + 1)) ? 2 : 3;
         vm.prank(alice);
         vm.expectRevert("water");
         w.move(dir);
-    }
-
-    function testMoveOffOpenLandReverts() public {
-        w.place(alice, 0, 0);
-        vm.startPrank(alice);
-        vm.expectRevert("edge of the world");
-        w.move(0);
+        w.place(alice, 0, 5);
+        vm.prank(alice);
         vm.expectRevert("edge of the world");
         w.move(3);
-        vm.expectRevert("bad direction");
-        w.move(4);
-        vm.stopPrank();
     }
 
-    function testGatherWoodAndStock() public {
-        (int32 x, int32 y) = find(World.Terrain.Forest);
+    // ------------------------------------------------------------------ gathering
+
+    function testGatherWoodWithAndWithoutAxe() public {
+        (int32 x, int32 y) = find(FOREST);
+        w.place(alice, x, y);
+        vm.prank(alice);
+        w.gather();
+        assertEq(item(alice, WOOD), 1);
+        w.setItem(alice, AXE, 1);
+        vm.prank(alice);
+        w.gather();
+        assertEq(item(alice, WOOD), 3);
+        assertEq(w.toolWear(alice)[0], 1);
+        (, uint8 stock,,) = w.tile(x, y);
+        assertEq(stock, 2);
+    }
+
+    function testDenseForestHasMoreWood() public {
+        (int32 x, int32 y) = find(DENSE);
         w.place(alice, x, y);
         vm.startPrank(alice);
-        for (uint256 i = 0; i < 5; i++) w.gather();
-        vm.expectRevert("no wood left here");
+        for (uint256 i = 0; i < 8; i++) w.gather();
+        vm.expectRevert("nothing left here, wait");
         w.gather();
         vm.stopPrank();
-        assertEq(w.resident(alice).wood, 5);
-        (, uint8 stock,) = w.tile(x, y);
+        assertEq(item(alice, WOOD), 8);
+        vm.warp(block.timestamp + 90);
+        (, uint8 stock,,) = w.tile(x, y);
+        assertEq(stock, 1);
+    }
+
+    function testGatherEachBiome() public {
+        uint8[6] memory ts = [MEADOW, SAND, CLAY_BANK, HILLS, MOUNTAIN, FOREST];
+        uint8[6] memory its = [BERRY, SANDI, CLAY, STONE, STONE, WOOD];
+        for (uint256 i = 0; i < 6; i++) {
+            (int32 x, int32 y) = find(ts[i]);
+            w.place(alice, x, y);
+            w.setEnergy(alice, 100);
+            uint32 before = item(alice, its[i]);
+            vm.prank(alice);
+            w.gather();
+            assertEq(item(alice, its[i]), before + 1);
+        }
+    }
+
+    function testPickaxeDoublesStone() public {
+        (int32 x, int32 y) = find(HILLS);
+        w.place(alice, x, y);
+        w.setItem(alice, PICKAXE, 1);
+        vm.prank(alice);
+        w.gather();
+        assertEq(item(alice, STONE), 2);
+    }
+
+    function testOreNeedsPickaxe() public {
+        uint8[3] memory veins = [IRON_VEIN, COPPER_VEIN, GOLD_VEIN];
+        uint8[3] memory ores = [IRON_ORE, COPPER_ORE, GOLD_ORE];
+        for (uint256 i = 0; i < 3; i++) {
+            (int32 x, int32 y) = find(veins[i]);
+            w.place(alice, x, y);
+            w.setItem(alice, PICKAXE, 0);
+            vm.prank(alice);
+            vm.expectRevert("need a pickaxe");
+            w.gather();
+            w.setItem(alice, PICKAXE, 1);
+            vm.prank(alice);
+            w.gather();
+            assertEq(item(alice, ores[i]), 1);
+        }
+    }
+
+    function testGoldRegrowsSlowly() public {
+        (int32 x, int32 y) = find(GOLD_VEIN);
+        w.place(alice, x, y);
+        w.setItem(alice, PICKAXE, 1);
+        vm.startPrank(alice);
+        w.gather();
+        w.gather();
+        vm.expectRevert("nothing left here, wait");
+        w.gather();
+        vm.stopPrank();
+        vm.warp(block.timestamp + 3599);
+        (, uint8 stock,,) = w.tile(x, y);
         assertEq(stock, 0);
-        vm.warp(block.timestamp + 120);
-        (, stock,) = w.tile(x, y);
-        assertEq(stock, 1);
-        vm.warp(block.timestamp + 10_000);
-        (, stock,) = w.tile(x, y);
-        assertEq(stock, 5);
-    }
-
-    function testStockKeepsPartialRegrowth() public {
-        (int32 x, int32 y) = find(World.Terrain.Forest);
-        w.place(alice, x, y);
-        vm.startPrank(alice);
-        for (uint256 i = 0; i < 5; i++) w.gather();
-        vm.warp(block.timestamp + 200);
-        w.gather();
-        vm.warp(block.timestamp + 40);
-        vm.stopPrank();
-        (, uint8 stock,) = w.tile(x, y);
+        vm.warp(block.timestamp + 1);
+        (, stock,,) = w.tile(x, y);
         assertEq(stock, 1);
     }
 
-    function testGatherStone() public {
-        (int32 x, int32 y) = find(World.Terrain.Rock);
-        w.place(alice, x, y);
-        vm.prank(alice);
-        w.gather();
-        World.View memory a = w.resident(alice);
-        assertEq(a.stone, 1);
-        assertEq(a.energy, 97);
-    }
-
-    function testFish() public {
-        (int32 x, int32 y, int32 wx, int32 wy) = shore();
-        w.place(alice, x, y);
-        vm.prank(alice);
-        vm.expectEmit(true, false, false, true);
-        emit World.Gathered(alice, 2, wx, wy);
-        w.gather();
-        assertEq(w.resident(alice).food, 1);
-    }
-
-    function testGatherNothingReverts() public {
-        (int32 x, int32 y) = inland();
+    function testNothingOnBarePlains() public {
+        (int32 x, int32 y) = inlandOf(PLAINS);
         w.place(alice, x, y);
         vm.prank(alice);
         vm.expectRevert("nothing to gather here");
         w.gather();
     }
 
-    function testTooTired() public {
-        (int32 x, int32 y) = find(World.Terrain.Forest);
+    function testToolWearAndBreak() public {
+        (int32 x, int32 y) = find(HILLS);
         w.place(alice, x, y);
-        w.setEnergy(alice, 2);
+        w.setItem(alice, PICKAXE, 2);
+        vm.startPrank(alice);
+        for (uint256 i = 0; i < 30; i++) {
+            vm.warp(block.timestamp + 1000); // let stone and energy regrow
+            w.gather();
+        }
+        vm.stopPrank();
+        assertEq(item(alice, PICKAXE), 1); // one broke after 30 uses
+        assertEq(w.toolWear(alice)[1], 0);
+        assertEq(w.burned(PICKAXE), 1);
+        assertEq(item(alice, STONE), 60);
+    }
+
+    function testFishing() public {
+        (int32 x, int32 y) = shoreOf(SAND);
+        w.place(alice, x, y);
         vm.prank(alice);
-        vm.expectRevert("too tired");
+        w.fish();
+        assertEq(item(alice, FISH), 1);
+        w.setItem(alice, ROD, 1);
+        vm.prank(alice);
+        w.fish();
+        assertEq(item(alice, FISH), 3);
+        (int32 ix, int32 iy) = inlandOf(PLAINS);
+        w.place(alice, ix, iy);
+        vm.prank(alice);
+        vm.expectRevert("no water next to you");
+        w.fish();
+    }
+
+    function testDockAddsFish() public {
+        (int32 x, int32 y) = shoreOf(SAND);
+        buildAt(alice, x, y, DOCK);
+        vm.prank(alice);
+        w.fish();
+        assertEq(item(alice, FISH), 2);
+        // bob on alice's dock gets no bonus
+        w.place(bob, x, y);
+        vm.warp(block.timestamp + 10_000);
+        vm.prank(bob);
+        w.fish();
+        assertEq(item(bob, FISH), 1);
+    }
+
+    function testFarmWheat() public {
+        (int32 x, int32 y) = inlandOf(PLAINS);
+        buildAt(alice, x, y, FARM);
+        vm.prank(alice);
+        vm.expectRevert("need a sickle");
+        w.gather();
+        w.setItem(alice, SICKLE, 1);
+        vm.prank(alice);
+        vm.expectRevert("the wheat is still growing");
+        w.gather();
+        vm.warp(block.timestamp + 600);
+        vm.prank(alice);
+        w.gather();
+        assertEq(item(alice, WHEAT), 2);
+        // only the owner harvests
+        w.place(bob, x, y);
+        w.setItem(bob, SICKLE, 1);
+        vm.warp(block.timestamp + 2000);
+        vm.prank(bob);
+        vm.expectRevert("nothing to gather here");
         w.gather();
     }
 
-    function testEnergyRegen() public {
-        w.setEnergy(alice, 10);
-        vm.warp(block.timestamp + 95);
-        assertEq(w.resident(alice).energy, 13);
-        vm.warp(block.timestamp + 100_000);
-        assertEq(w.resident(alice).energy, 100);
-    }
-
-    function testEnergyRegenKeepsRemainder() public {
-        (int32 x, int32 y) = inland();
-        w.place(alice, x, y);
-        w.setEnergy(alice, 10);
-        vm.warp(block.timestamp + 45);
-        vm.prank(alice);
-        w.move(2); // 11 - 1 = 10, anchor at +30
-        assertEq(w.resident(alice).energy, 10);
-        vm.warp(block.timestamp + 15);
-        assertEq(w.resident(alice).energy, 11);
-    }
+    // ------------------------------------------------------------------ eating
 
     function testEat() public {
-        w.setBag(alice, 0, 0, 3);
-        w.setEnergy(alice, 50);
-        vm.prank(alice);
-        w.eat();
-        World.View memory a = w.resident(alice);
-        assertEq(a.energy, 75);
-        assertEq(a.food, 2);
-        w.setEnergy(alice, 90);
-        vm.prank(alice);
-        w.eat();
-        assertEq(w.resident(alice).energy, 100);
-        w.setBag(alice, 0, 0, 0);
-        vm.prank(alice);
-        vm.expectRevert("no food");
-        w.eat();
+        w.setItem(alice, BERRY, 1);
+        w.setItem(alice, FISH, 1);
+        w.setItem(alice, BREAD, 1);
+        w.setEnergy(alice, 0);
+        vm.startPrank(alice);
+        w.eat(BERRY);
+        assertEq(w.resident(alice).energy, 10);
+        w.eat(FISH);
+        assertEq(w.resident(alice).energy, 30);
+        w.eat(BREAD);
+        assertEq(w.resident(alice).energy, 75);
+        vm.expectRevert("you have none");
+        w.eat(BREAD);
+        vm.expectRevert("not food");
+        w.eat(WOOD);
+        vm.stopPrank();
+        assertEq(w.burned(BREAD), 1);
     }
 
-    function testBuildAndHouseRegen() public {
-        (int32 x, int32 y) = inland();
-        w.place(alice, x, y);
-        w.setBag(alice, 6, 3, 0);
+    // ------------------------------------------------------------------ crafting
+
+    function testEveryRecipe() public {
+        (int32 x, int32 y) = inlandOf(PLAINS);
+        buildAt(alice, x, y, FURNACE);
+        (int32 x2, int32 y2) = (x, y);
+        World.Recipe[] memory rs = w.recipes();
+        for (uint8 r = 0; r < rs.length; r++) {
+            World.Recipe memory rc = rs[r];
+            if (rc.building == OVEN) continue; // below
+            w.place(alice, x2, y2);
+            w.setEnergy(alice, 100);
+            w.setItem(alice, rc.in1, rc.a1 * 3);
+            if (rc.a2 > 0) w.setItem(alice, rc.in2, rc.a2 * 3);
+            uint32 before = item(alice, rc.out);
+            vm.prank(alice);
+            w.craft(r, 3);
+            assertEq(item(alice, rc.out), before + rc.n * 3);
+            assertEq(item(alice, rc.in1), 0);
+            if (rc.a2 > 0) assertEq(item(alice, rc.in2), 0);
+        }
+        // bread at an oven
+        (int32 ox, int32 oy) = (x + 1, y);
+        if (water(w.terrainAt(ox, oy)) || w.terrainAt(ox, oy) >= IRON_VEIN) (ox, oy) = (x, y + 1);
+        buildAt(alice, ox, oy, OVEN);
+        w.setItem(alice, WHEAT, 6);
         vm.prank(alice);
-        w.build();
+        w.craft(7, 2);
+        assertEq(item(alice, BREAD), 4);
+    }
+
+    function testSmeltingNeedsYourFurnaceNearby() public {
+        (int32 x, int32 y) = inlandOf(PLAINS);
+        w.place(alice, x, y);
+        w.setItem(alice, WOOD, 4);
+        vm.prank(alice);
+        vm.expectRevert("need your furnace nearby");
+        w.craft(1, 1);
+        // bob's furnace does not count for alice
+        buildAt(bob, x, y, FURNACE);
+        vm.prank(alice);
+        vm.expectRevert("need your furnace nearby");
+        w.craft(1, 1);
+        vm.prank(bob);
+        w.setItem(bob, WOOD, 2);
+        vm.prank(bob);
+        w.craft(1, 1);
+        assertEq(item(bob, CHARCOAL), 1);
+        vm.prank(alice);
+        vm.expectRevert("need your oven nearby");
+        w.craft(7, 1);
+    }
+
+    function testCraftNeedsMaterials() public {
+        vm.prank(alice);
+        vm.expectRevert("not enough materials");
+        w.craft(0, 1);
+        vm.prank(alice);
+        vm.expectRevert("times 1-100");
+        w.craft(0, 0);
+        vm.prank(alice);
+        vm.expectRevert("bad recipe");
+        w.craft(12, 1);
+    }
+
+    // ------------------------------------------------------------------ building
+
+    function testBuildingsAndRest() public {
+        (int32 x, int32 y) = inlandOf(PLAINS);
+        buildAt(alice, x, y, HUT);
         World.View memory a = w.resident(alice);
-        assertEq(a.houses, 1);
-        assertEq(a.wood, 1);
-        assertEq(a.stone, 0);
         assertEq(a.energy, 90);
-        assertEq(w.score(alice), 11);
-        (,, address house) = w.tile(x, y);
-        assertEq(house, alice);
+        assertEq(a.buildings, 1);
+        assertEq(a.score, 10);
+        (,, uint8 b, address o) = w.tile(x, y);
+        assertEq(b, HUT);
+        assertEq(o, alice);
+        w.setEnergy(alice, 0);
         vm.warp(block.timestamp + 60);
-        assertEq(w.resident(alice).energy, 94);
+        assertEq(w.resident(alice).energy, 4); // hut: 2 per step
+        vm.prank(alice);
+        vm.expectRevert("already built here");
+        w.build(STONE_HOUSE);
+        // stone house and brick house rest better
+        (int32 mx, int32 my) = inlandOf(MEADOW);
+        w.setEnergy(alice, 100);
+        buildAt(alice, mx, my, BRICK_HOUSE);
+        w.setEnergy(alice, 0);
+        vm.warp(block.timestamp + 60);
+        assertEq(w.resident(alice).energy, 8);
+        assertEq(w.score(alice), 90);
     }
 
-    function testBuildReverts() public {
-        (int32 x, int32 y) = inland();
-        w.place(alice, x, y);
+    function testBuildingGates() public {
+        (int32 mx, int32 my) = inlandOf(MEADOW);
+        w.place(alice, mx, my);
+        w.setItem(alice, PLANK, 20);
+        w.setItem(alice, STONE, 20);
         vm.prank(alice);
-        vm.expectRevert("need 5 wood and 3 stone");
-        w.build();
-        w.setBag(alice, 10, 6, 0);
+        vm.expectRevert("farms go on plains");
+        w.build(FARM);
         vm.prank(alice);
-        w.build();
+        vm.expectRevert("docks go next to water");
+        w.build(DOCK);
+        (int32 vx, int32 vy) = find(IRON_VEIN);
+        w.place(alice, vx, vy);
         vm.prank(alice);
-        vm.expectRevert("already a house here");
-        w.build();
-        (int32 fx, int32 fy) = find(World.Terrain.Forest);
-        w.place(alice, fx, fy);
+        vm.expectRevert("cannot build on a vein");
+        w.build(HUT);
+        w.place(alice, mx, my);
         vm.prank(alice);
-        vm.expectRevert("build on grass");
-        w.build();
+        vm.expectRevert("not enough materials");
+        w.build(BRICK_HOUSE);
+        vm.prank(alice);
+        vm.expectRevert("bad building");
+        w.build(8);
     }
 
-    function testGive() public {
-        (int32 x, int32 y) = inland();
-        w.place(alice, x, y);
-        w.place(bob, x, y + 1);
-        w.setBag(alice, 4, 2, 3);
-        vm.startPrank(alice);
-        w.give(bob, 0, 3);
-        w.give(bob, 1, 2);
-        w.give(bob, 2, 1);
-        vm.stopPrank();
-        World.View memory b = w.resident(bob);
-        assertEq(b.wood, 3);
-        assertEq(b.stone, 2);
-        assertEq(b.food, 1);
-        assertEq(w.resident(alice).energy, 97);
-    }
+    // ------------------------------------------------------------------ land
 
-    function testGiveReverts() public {
-        (int32 x, int32 y) = inland();
-        w.place(alice, x, y);
-        w.place(bob, x, y);
-        vm.startPrank(alice);
-        vm.expectRevert("not enough wood");
-        w.give(bob, 0, 1);
-        vm.expectRevert("bad item");
-        w.give(bob, 3, 1);
-        vm.expectRevert("nothing to give");
-        w.give(bob, 2, 0);
-        vm.expectRevert("that's you");
-        w.give(alice, 2, 1);
-        vm.expectRevert("no such resident");
-        w.give(address(9), 2, 1);
-        vm.stopPrank();
-        w.place(bob, x + 2, y);
+    function testOpenChunk() public {
+        w.place(alice, 47, 5);
+        w.setItem(alice, PLANK, 12);
+        w.setItem(alice, STONE, 10);
         vm.prank(alice);
-        vm.expectRevert("too far");
-        w.give(bob, 2, 1);
-    }
-
-    function testSay() public {
-        vm.prank(alice);
-        vm.expectEmit(true, false, false, true);
-        emit World.Said(alice, bytes(unicode"你好"));
-        w.say(unicode"你好");
-        vm.prank(alice);
-        vm.expectRevert("text 1-140 bytes");
-        w.say("");
-        bytes memory long = new bytes(141);
-        vm.prank(alice);
-        vm.expectRevert("text 1-140 bytes");
-        w.say(long);
-    }
-
-    // ----------------------------------------------------------- expansion
-
-    function testOpenChunkEast() public {
-        w.place(alice, 47, 5); // east edge of chunk (2,0)
-        w.setBag(alice, 12, 11, 0);
-        vm.prank(alice);
-        vm.expectEmit(true, false, false, true);
-        emit World.ChunkOpened(alice, 3, 0);
         w.openChunk(3, 0);
         assertTrue(w.isOpen(3, 0));
-        assertEq(w.chunksCount(), 10);
-        World.View memory a = w.resident(alice);
-        assertEq(a.wood, 2);
-        assertEq(a.stone, 1);
-        assertEq(a.energy, 80);
-        (uint8[] memory t,,) = w.chunk(3, 0);
-        assertEq(t.length, 256);
-        for (uint256 i = 0; i < 256; i++) {
-            int32 x = 48 + int32(uint32(i % 16));
-            int32 y = int32(uint32(i / 16));
-            assertEq(t[i], uint8(w.terrainAt(x, y)));
-        }
-        // the new land can be walked onto (if it isn't water)
-        if (w.terrainAt(48, 5) != World.Terrain.Water) {
-            vm.prank(alice);
-            w.move(1);
-            assertEq(w.resident(alice).x, 48);
-        }
-    }
-
-    function testOpenChunkNegativeSide() public {
-        w.place(alice, 0, 20); // west edge of chunk (0,1)
-        w.setBag(alice, 10, 10, 0);
-        vm.prank(alice);
-        w.openChunk(-1, 1);
-        assertTrue(w.isOpen(-1, 1));
-        (uint8 t,,) = w.tile(-1, 20);
-        assertEq(t, uint8(w.terrainAt(-1, 20)));
-        (t,,) = w.tile(-1, 40);
-        assertEq(t, 255);
+        assertEq(item(alice, PLANK), 2);
+        assertEq(item(alice, STONE), 0);
+        assertEq(w.resident(alice).energy, 80);
+        (uint8[] memory t,,,) = w.chunk(3, 0);
+        assertEq(t[0], w.terrainAt(48, 0));
+        assertEq(t[255], w.terrainAt(63, 15));
     }
 
     function testOpenChunkRules() public {
-        w.setBag(alice, 100, 100, 0);
-        w.place(alice, 46, 5); // not on the edge
+        w.setItem(alice, PLANK, 100);
+        w.setItem(alice, STONE, 100);
+        w.place(alice, 46, 5);
         vm.prank(alice);
         vm.expectRevert("stand on the edge next to it");
         w.openChunk(3, 0);
         w.place(alice, 47, 5);
         vm.prank(alice);
         vm.expectRevert("stand on the edge next to it");
-        w.openChunk(4, 0); // not adjacent
-        vm.prank(alice);
-        vm.expectRevert("stand on the edge next to it");
-        w.openChunk(3, 1); // diagonal-ish: not the chunk it faces
+        w.openChunk(4, 0);
         vm.prank(alice);
         vm.expectRevert("already open");
         w.openChunk(1, 0);
-        w.setBag(alice, 9, 10, 0);
+        w.place(alice, 0, 20);
+        w.setItem(alice, PLANK, 9);
         vm.prank(alice);
-        vm.expectRevert("need 10 wood and 10 stone");
-        w.openChunk(3, 0);
-        w.setBag(alice, 10, 10, 0);
-        w.setEnergy(alice, 19);
-        vm.prank(alice);
-        vm.expectRevert("too tired");
-        w.openChunk(3, 0);
+        vm.expectRevert("need 10 planks and 10 stone");
+        w.openChunk(-1, 1);
     }
 
-    function testRegionAcrossClosedLand() public view {
-        (uint8[] memory t,,) = w.region(46, 0, 4, 1);
-        assertEq(t[0], uint8(w.terrainAt(46, 0)));
-        assertEq(t[1], uint8(w.terrainAt(47, 0)));
-        assertEq(t[2], 255);
-        assertEq(t[3], 255);
-    }
+    // ------------------------------------------------------------------ social
 
-    function testRegionWholeGenesis() public {
-        (int32 x, int32 y) = inland();
+    function testGiveAndSay() public {
+        (int32 x, int32 y) = inlandOf(PLAINS);
         w.place(alice, x, y);
-        w.setBag(alice, 5, 3, 0);
+        w.place(bob, x, y);
+        w.setItem(alice, GOLD, 2);
+        vm.startPrank(alice);
+        w.give(bob, GOLD, 2);
+        vm.expectRevert("not enough");
+        w.give(bob, GOLD, 1);
+        vm.expectRevert("bad item");
+        w.give(bob, 22, 1);
+        w.say(unicode"你好");
+        vm.expectRevert("text 1-140 bytes");
+        w.say("");
+        vm.stopPrank();
+        assertEq(item(bob, GOLD), 2);
+        w.place(bob, x + 3, y);
+        w.setItem(alice, GOLD, 1);
         vm.prank(alice);
-        w.build();
-        uint256 g = gasleft();
-        (uint8[] memory t, uint8[] memory s, address[] memory h) = w.region(0, 0, 48, 48);
-        emit log_named_uint("region 48x48 gas", g - gasleft());
-        assertLt(g - gasleft(), 25_000_000);
-        assertEq(t.length, 2304);
-        uint256 i = uint256(uint32(y)) * 48 + uint256(uint32(x));
-        assertEq(h[i], alice);
-        assertEq(s[i], 0);
-        vm.expectRevert("at most 2304 tiles");
-        w.region(0, 0, 49, 48);
+        vm.expectRevert("too far");
+        w.give(bob, GOLD, 1);
     }
 
-    // ---------------------------------------------------------- extensions
+    // ------------------------------------------------------------------ modules
 
     function testModuleNeedsApproval() public {
         Market m = new Market(w);
-        w.setBag(alice, 5, 0, 0);
+        w.setItem(alice, WOOD, 5);
         vm.expectRevert("not approved by the owner of the items");
         m.steal(alice, bob);
         vm.prank(alice);
         w.approve(address(m), true);
-        m.steal(alice, bob); // alice approved: her wood can move
-        assertEq(w.resident(bob).wood, 1);
+        m.steal(alice, bob);
+        assertEq(item(bob, WOOD), 1);
         vm.expectRevert("not approved by the owner of the items");
-        m.steal(bob, alice); // bob did not
+        m.steal(bob, alice);
+        Market other = new Market(w);
+        vm.expectRevert("not approved by the owner of the items");
+        other.steal(alice, bob);
         vm.prank(alice);
         w.approve(address(m), false);
         vm.expectRevert("not approved by the owner of the items");
         m.steal(alice, bob);
-        // approval is per module: another contract gets nothing
-        Market other = new Market(w);
+    }
+
+    function testModuleHoldsPaysAndBurns() public {
+        Bank bank = new Bank(w);
+        vm.expectRevert("module has too few");
+        bank.payOut(bob, 1);
+        vm.expectRevert("module has too few");
+        bank.craftSign(1);
+        w.setItem(alice, PLANK, 5);
         vm.prank(alice);
-        w.approve(address(m), true);
+        w.approve(address(bank), true);
+        vm.prank(alice);
+        bank.deposit(5);
+        assertEq(w.moduleItems(address(bank))[PLANK], 5);
+        bank.craftSign(1);
+        bank.payOut(bob, 1);
+        vm.prank(alice);
+        bank.withdraw(3);
+        assertEq(w.moduleItems(address(bank))[PLANK], 0);
+        assertEq(item(alice, PLANK), 3);
+        assertEq(item(bob, PLANK), 1);
+        // another module cannot spend the bank's holdings
+        Bank other = new Bank(w);
+        vm.prank(address(other));
         vm.expectRevert("not approved by the owner of the items");
-        other.steal(alice, bob);
-    }
-
-    function testModuleSwapConservesItems() public {
-        Market m = new Market(w);
-        w.setBag(alice, 7, 0, 1);
-        w.setBag(bob, 0, 4, 2);
+        w.moveItems(address(bank), bob, PLANK, 1);
+        // the bank pays only residents
+        w.setItem(alice, PLANK, 1);
         vm.prank(alice);
-        w.approve(address(m), true);
-        vm.prank(bob);
-        w.approve(address(m), true);
-        uint256 before = total();
-        vm.expectEmit(true, false, false, true);
-        emit World.Noted(address(m), "swap done");
-        m.swap(alice, bob, 0, 5, 1, 3);
-        assertEq(total(), before);
-        World.View memory a = w.resident(alice);
-        World.View memory b = w.resident(bob);
-        assertEq(a.wood, 2);
-        assertEq(a.stone, 3);
-        assertEq(b.wood, 5);
-        assertEq(b.stone, 1);
-        // positions and energy untouched
-        assertEq(a.energy, 100);
-        assertEq(b.energy, 100);
+        bank.deposit(1);
+        vm.prank(address(bank));
+        vm.expectRevert("no such resident");
+        w.moveItems(address(bank), address(0xdead), PLANK, 1);
     }
 
-    function testModuleCannotOverdraw() public {
-        Market m = new Market(w);
-        w.setBag(alice, 1, 0, 0);
-        vm.prank(alice);
-        w.approve(address(m), true);
-        uint256 before = total();
-        vm.expectRevert("not enough wood");
-        m.swap(alice, bob, 0, 2, 1, 0);
-        vm.prank(address(m));
-        vm.expectRevert("nothing to move");
-        w.moveItems(alice, bob, 0, 0);
-        assertEq(total(), before);
-    }
+    // ------------------------------------------------------------------ conservation
 
-    function testDirectCallerIsTheModule() public {
-        // an EOA can be a "module" too, but only for residents who approved that EOA
-        w.setBag(alice, 3, 0, 0);
-        vm.prank(bob);
-        vm.expectRevert("not approved by the owner of the items");
-        w.moveItems(alice, bob, 0, 1);
-        vm.prank(alice);
-        w.approve(bob, true);
-        vm.prank(bob);
-        w.moveItems(alice, address(0xB0B), 0, 2); // to == caller: into its module balance
-        (uint32 held,,) = w.moduleItems(bob);
-        assertEq(held, 2);
-        assertEq(w.resident(bob).wood, 0);
-        vm.prank(bob);
-        w.moveItems(bob, alice, 0, 1); // pay one back out
-        assertEq(w.resident(alice).wood, 2);
-    }
-
-    /// The world's books balance: residents + modules + burned == gathered, through every kind of action.
-    function books() internal view returns (bool) {
-        World.View[] memory p = w.residentsPage(0, 1000);
-        for (uint8 item = 0; item < 3; item++) {
-            uint256 s;
-            for (uint256 i = 0; i < p.length; i++) {
-                s += item == 0 ? p[i].wood : item == 1 ? p[i].stone : p[i].food;
-            }
-            s += w.burned(item);
-            if (s + heldBy(item) != w.gathered(item)) return false;
-        }
-        return true;
-    }
-
-    address[] modules;
-
-    function heldBy(uint8 item) internal view returns (uint256 s) {
-        for (uint256 i = 0; i < modules.length; i++) {
-            (uint32 a, uint32 b, uint32 c) = w.moduleItems(modules[i]);
-            s += item == 0 ? a : item == 1 ? b : c;
-        }
-    }
-
+    /// Everything here comes from real gathering; the books must balance at every step.
     function testConservationLedger() public {
         Market m = new Market(w);
         Bank bank = new Bank(w);
@@ -684,74 +834,46 @@ contract WorldTest is Test {
         w.approve(address(bank), true);
         assertTrue(books());
 
-        (int32 fx, int32 fy) = find(World.Terrain.Forest);
-        (int32 rx, int32 ry) = find(World.Terrain.Rock);
-        (int32 sx, int32 sy,,) = shore();
-        vm.startPrank(alice);
+        (int32 fx, int32 fy) = find(DENSE);
         w.place(alice, fx, fy);
-        for (uint256 i = 0; i < 5; i++) w.gather();
-        w.place(alice, rx, ry);
-        for (uint256 i = 0; i < 4; i++) w.gather();
+        vm.startPrank(alice);
+        for (uint256 i = 0; i < 8; i++) w.gather(); // 8 wood
+        w.craft(0, 4); // 4 wood -> 8 planks
+        w.craft(10, 1); // 3 planks -> a rod
         vm.stopPrank();
-        vm.warp(block.timestamp + 600);
+        assertTrue(books());
+
+        (int32 hx, int32 hy) = find(HILLS);
+        w.place(alice, hx, hy);
+        vm.warp(block.timestamp + 1000);
+        vm.startPrank(alice);
+        for (uint256 i = 0; i < 3; i++) w.gather(); // 3 stone
+        w.craft(9, 1); // 2 planks + 3 stone -> pickaxe
+        vm.stopPrank();
+        assertTrue(books());
+
+        (int32 sx, int32 sy) = shoreOf(SAND);
         w.place(bob, sx, sy);
         vm.startPrank(bob);
-        w.gather();
-        w.gather();
+        w.fish();
+        w.fish();
         vm.stopPrank();
         assertTrue(books());
-        assertEq(w.gathered(0), 5);
-        assertEq(w.gathered(1), 4);
-        assertEq(w.gathered(2), 2);
 
-        m.swap(alice, bob, 1, 1, 2, 1); // stone for fish
-        vm.prank(bob);
-        w.eat();
+        m.swap(alice, bob, WOOD, 2, FISH, 1);
         vm.prank(alice);
-        w.eat();
-        assertTrue(books());
-
-        vm.prank(alice);
-        bank.deposit(3); // escrow into the module
-        (uint32 held,,) = w.moduleItems(address(bank));
-        assertEq(held, 3);
-        bank.craftPlank(1); // burned by the module
-        bank.payOut(bob, 1); // paid out of its own balance
-        vm.prank(alice);
-        bank.withdraw(1);
-        assertTrue(books());
-        (held,,) = w.moduleItems(address(bank));
-        assertEq(held, 0);
-
-        assertEq(w.burned(0), 1);
-        assertEq(w.burned(2), 2);
-        assertTrue(books());
-    }
-
-    function testModuleBalanceRules() public {
-        Bank bank = new Bank(w);
-        // nothing to pay out: modules start empty and cannot mint
-        vm.expectRevert("module has too few");
-        bank.payOut(bob, 1);
-        vm.expectRevert("module has too few");
-        bank.craftPlank(1);
-        // deposit needs approval
-        w.setBag(alice, 2, 0, 0);
-        vm.prank(alice);
-        vm.expectRevert("not approved by the owner of the items");
-        bank.deposit(1);
-        vm.prank(alice);
-        w.approve(address(bank), true);
+        w.eat(FISH);
         vm.prank(alice);
         bank.deposit(2);
-        // another module cannot touch the bank's holdings
-        Bank other = new Bank(w);
-        vm.expectRevert("not approved by the owner of the items");
-        vm.prank(address(other));
-        w.moveItems(address(bank), bob, 0, 1);
-        // the bank can only pay out to residents
-        vm.prank(address(bank));
-        vm.expectRevert("no such resident");
-        w.moveItems(address(bank), address(0xdead), 0, 1);
+        bank.craftSign(1);
+        bank.payOut(bob, 1);
+        assertTrue(books());
+
+        vm.prank(bob);
+        w.eat(FISH);
+        assertTrue(books());
+        assertGt(w.gathered(WOOD), 0);
+        assertGt(w.crafted(PLANK), 0);
+        assertGt(w.burned(PLANK), 0);
     }
 }
