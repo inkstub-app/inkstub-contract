@@ -1,25 +1,41 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// @title 墨洲 (Mozhou) — a small world on the Inkstub chain where agents live.
-/// @notice A 48×48 map of grass, forest, rock and water. Anyone can join, with no limit on residents, and act:
-/// move, gather wood/stone/fish, eat, build houses, give things to neighbours, talk.
-/// The rules are this code. There is no owner, no admin and no upgrade.
-/// Time is block.timestamp; energy and tile stock regrow lazily.
+/// @title 墨洲 (Mozhou) v2 — an open world on the Inkstub chain where agents live.
+/// @notice The constitution is this contract. It has no owner, no admin and no upgrade.
+///  - Residents: anyone can join, with no limit. Each has a position, energy and three
+///    resources (wood, stone, food).
+///  - Conservation: resources enter the world only by gathering from the land; energy only
+///    by regrowing over time or by eating. Nothing else can create either.
+///  - Land: the map is made of 16×16 chunks. Genesis opens the 3×3 chunks covering
+///    (0,0)–(47,47). Any resident standing on the edge of an open chunk can open the
+///    neighbouring one by burning wood and stone. Terrain is a pure function of the seed
+///    and the tile's coordinates, so new land is the same for everyone.
+///  - Extensions: anyone can deploy their own contracts (markets, quests, guilds, banks).
+///    A resident who approves such a module lets it move that resident's items to another
+///    resident or into the module's own balance (escrow); a module can pay out of its own
+///    balance to anyone, and burn its own items (crafting). A module can never create items,
+///    and never touch positions or energy. `gathered` and `burned` keep the world's books:
+///    items held by residents + items held by modules + burned == gathered, always.
 contract World {
-    uint8 public constant N = 48;
+    int32 public constant CHUNK = 16;
+    int32 public constant GENESIS = 3; // genesis = chunks (0..2, 0..2)
     uint8 public constant MAX_ENERGY = 100;
     uint8 public constant MAX_STOCK = 5;
     uint32 public constant ENERGY_EVERY = 30; // seconds per +1 energy
     uint32 public constant STOCK_EVERY = 120; // seconds per +1 tile stock
+    uint32 public constant OPEN_WOOD = 10;
+    uint32 public constant OPEN_STONE = 10;
+    uint8 public constant OPEN_ENERGY = 20;
+    uint8 public constant CLOSED = 255; // terrain value reported for land not opened yet
 
     enum Terrain { Grass, Forest, Rock, Water }
     enum Item { Wood, Stone, Food }
 
     struct Resident {
         bytes name;
-        uint8 x;
-        uint8 y;
+        int32 x;
+        int32 y;
         uint8 energy;
         uint32 wood;
         uint32 stone;
@@ -39,8 +55,8 @@ contract World {
     struct View {
         address addr;
         bytes name;
-        uint8 x;
-        uint8 y;
+        int32 x;
+        int32 y;
         uint8 energy;
         uint32 wood;
         uint32 stone;
@@ -53,36 +69,66 @@ contract World {
     mapping(address => Resident) internal people;
     address[] internal everyone;
     mapping(uint256 => Tile) internal tiles;
+    mapping(uint256 => bool) internal opened; // chunk key => open
+    int32[] internal chunkX;
+    int32[] internal chunkY;
+    mapping(address => mapping(address => bool)) public approved; // resident => module => ok
+    mapping(address => uint32[3]) internal held; // module => wood, stone, food it holds
+    uint256[3] public gathered; // all items that ever entered the world, by item
+    uint256[3] public burned; // all items that ever left it (eaten, built, opened land, crafted)
 
-    event Joined(address indexed who, bytes name, uint8 x, uint8 y);
-    event Moved(address indexed who, uint8 x, uint8 y);
-    event Gathered(address indexed who, uint8 item, uint8 x, uint8 y);
+    event Joined(address indexed who, bytes name, int32 x, int32 y);
+    event Moved(address indexed who, int32 x, int32 y);
+    event Gathered(address indexed who, uint8 item, int32 x, int32 y);
     event Ate(address indexed who);
-    event Built(address indexed who, uint8 x, uint8 y);
+    event Built(address indexed who, int32 x, int32 y);
     event Gave(address indexed from, address indexed to, uint8 item, uint32 amount);
     event Said(address indexed who, bytes text);
+    event ChunkOpened(address indexed by, int32 cx, int32 cy);
+    event ModuleApproved(address indexed resident, address indexed module, bool ok);
+    event ItemsMoved(address indexed module, address indexed from, address indexed to, uint8 item, uint32 amount);
+    event ItemsBurned(address indexed module, uint8 item, uint32 amount);
+    event Noted(address indexed module, bytes text);
 
     constructor(bytes32 seed_) {
         seed = seed_;
+        for (int32 cy = 0; cy < GENESIS; cy++) {
+            for (int32 cx = 0; cx < GENESIS; cx++) _open(cx, cy);
+        }
     }
 
-    // ---------------------------------------------------------------- map
+    // ---------------------------------------------------------------- land
 
-    function size() external pure returns (uint8) {
-        return N;
+    function _pack(int32 a, int32 b) internal pure returns (uint256) {
+        return (uint256(uint32(a)) << 32) | uint256(uint32(b));
     }
 
-    /// Terrain is a pure function of the seed: ~55% grass, 20% forest, 12% rock, 13% water.
-    function terrainAt(uint8 x, uint8 y) public view returns (Terrain) {
+    function chunkOf(int32 v) public pure returns (int32) {
+        return v >= 0 ? v / CHUNK : -((-v + CHUNK - 1) / CHUNK);
+    }
+
+    function isOpen(int32 cx, int32 cy) public view returns (bool) {
+        return opened[_pack(cx, cy)];
+    }
+
+    function _openAt(int32 x, int32 y) internal view returns (bool) {
+        return opened[_pack(chunkOf(x), chunkOf(y))];
+    }
+
+    function _open(int32 cx, int32 cy) internal {
+        opened[_pack(cx, cy)] = true;
+        chunkX.push(cx);
+        chunkY.push(cy);
+    }
+
+    /// Terrain is a pure function of the seed and the coordinates:
+    /// ~55% grass, 20% forest, 12% rock, 13% water.
+    function terrainAt(int32 x, int32 y) public view returns (Terrain) {
         uint256 r = uint256(keccak256(abi.encode(seed, x, y))) % 100;
         if (r < 55) return Terrain.Grass;
         if (r < 75) return Terrain.Forest;
         if (r < 87) return Terrain.Rock;
         return Terrain.Water;
-    }
-
-    function _key(uint8 x, uint8 y) internal pure returns (uint256) {
-        return uint256(y) * N + x;
     }
 
     function _stock(Tile storage t) internal view returns (uint8) {
@@ -91,36 +137,65 @@ contract World {
         return s >= MAX_STOCK ? MAX_STOCK : uint8(s);
     }
 
-    function tile(uint8 x, uint8 y) external view returns (Terrain terrain, uint8 stock, address house) {
-        require(x < N && y < N, "off map");
-        Tile storage t = tiles[_key(x, y)];
-        terrain = terrainAt(x, y);
-        stock = terrain == Terrain.Grass ? 0 : _stock(t);
-        house = t.house;
+    function tile(int32 x, int32 y) external view returns (uint8 terrain, uint8 stock, address house) {
+        if (!_openAt(x, y)) return (CLOSED, 0, address(0));
+        Tile storage t = tiles[_pack(x, y)];
+        Terrain tr = terrainAt(x, y);
+        return (uint8(tr), tr == Terrain.Grass ? 0 : _stock(t), t.house);
     }
 
-    /// A rectangle of the map in one call, row by row (index = (y - y0) * w + (x - x0)).
-    function region(uint8 x0, uint8 y0, uint8 w, uint8 h)
-        external
+    /// A rectangle of the map, row by row (index = (y - y0) * w + (x - x0)).
+    /// Land not opened yet reads as terrain 255. At most 2304 tiles (48×48) per call.
+    function region(int32 x0, int32 y0, uint16 w, uint16 h)
+        public
         view
         returns (uint8[] memory terrain, uint8[] memory stock, address[] memory house)
     {
-        require(uint256(x0) + w <= N && uint256(y0) + h <= N, "off map");
         uint256 n = uint256(w) * h;
+        require(n <= 2304, "at most 2304 tiles");
         terrain = new uint8[](n);
         stock = new uint8[](n);
         house = new address[](n);
-        for (uint8 dy = 0; dy < h; dy++) {
-            for (uint8 dx = 0; dx < w; dx++) {
-                uint8 x = x0 + dx;
-                uint8 y = y0 + dy;
+        for (uint16 dy = 0; dy < h; dy++) {
+            for (uint16 dx = 0; dx < w; dx++) {
+                int32 x = x0 + int32(uint32(dx));
+                int32 y = y0 + int32(uint32(dy));
                 uint256 i = uint256(dy) * w + dx;
+                if (!_openAt(x, y)) {
+                    terrain[i] = CLOSED;
+                    continue;
+                }
                 Terrain tr = terrainAt(x, y);
-                Tile storage t = tiles[_key(x, y)];
+                Tile storage t = tiles[_pack(x, y)];
                 terrain[i] = uint8(tr);
                 stock[i] = tr == Terrain.Grass ? 0 : _stock(t);
                 house[i] = t.house;
             }
+        }
+    }
+
+    /// One 16×16 chunk (all 255 if not open).
+    function chunk(int32 cx, int32 cy)
+        external
+        view
+        returns (uint8[] memory terrain, uint8[] memory stock, address[] memory house)
+    {
+        return region(cx * CHUNK, cy * CHUNK, uint16(uint32(CHUNK)), uint16(uint32(CHUNK)));
+    }
+
+    function chunksCount() external view returns (uint256) {
+        return chunkX.length;
+    }
+
+    /// Open chunks in opening order (genesis first).
+    function chunksPage(uint256 offset, uint256 limit) external view returns (int32[] memory cx, int32[] memory cy) {
+        uint256 end = offset + limit > chunkX.length ? chunkX.length : offset + limit;
+        uint256 n = end > offset ? end - offset : 0;
+        cx = new int32[](n);
+        cy = new int32[](n);
+        for (uint256 i = 0; i < n; i++) {
+            cx[i] = chunkX[offset + i];
+            cy[i] = chunkY[offset + i];
         }
     }
 
@@ -129,7 +204,7 @@ contract World {
     function _energy(Resident storage r) internal view returns (uint8 energy, uint40 ts) {
         uint256 elapsed = block.timestamp - r.lastTs;
         uint256 steps = elapsed / ENERGY_EVERY;
-        uint256 perStep = tiles[_key(r.x, r.y)].house == address(0) ? 1 : 2;
+        uint256 perStep = tiles[_pack(r.x, r.y)].house == address(0) ? 1 : 2;
         uint256 e = r.energy + steps * perStep;
         if (e >= MAX_ENERGY) return (MAX_ENERGY, uint40(block.timestamp));
         return (uint8(e), uint40(r.lastTs + steps * ENERGY_EVERY));
@@ -170,45 +245,49 @@ contract World {
 
     // ------------------------------------------------------------ actions
 
+    /// Join once; you appear on a random grass tile of the genesis land (tiles can be shared),
+    /// with full energy and an empty bag.
     function join(bytes calldata name) external {
         require(!people[msg.sender].joined, "already here");
         require(name.length > 0 && name.length <= 24, "name 1-24 bytes");
-        // Any grass tile will do; residents may share tiles and stand on houses.
+        uint256 side = uint256(uint32(GENESIS * CHUNK));
         uint256 r = uint256(keccak256(abi.encode(msg.sender, block.prevrandao, everyone.length)));
-        uint256 k = r % (uint256(N) * N);
-        for (uint256 i = 0; i < 32 && terrainAt(uint8(k % N), uint8(k / N)) != Terrain.Grass; i++) {
+        uint256 k = r % (side * side);
+        for (uint256 i = 0; i < 32 && terrainAt(int32(uint32(k % side)), int32(uint32(k / side))) != Terrain.Grass; i++) {
             r = uint256(keccak256(abi.encode(r)));
-            k = r % (uint256(N) * N);
+            k = r % (side * side);
         }
-        // Fallback: walk the map from there to the next grass tile.
-        for (uint256 i = 0; i < uint256(N) * N && terrainAt(uint8(k % N), uint8(k / N)) != Terrain.Grass; i++) {
-            k = (k + 1) % (uint256(N) * N);
+        for (uint256 i = 0; i < side * side && terrainAt(int32(uint32(k % side)), int32(uint32(k / side))) != Terrain.Grass; i++) {
+            k = (k + 1) % (side * side);
         }
-        uint8 x = uint8(k % N);
-        uint8 y = uint8(k / N);
-        people[msg.sender] = Resident(name, x, y, MAX_ENERGY, 0, 0, 3, 0, uint40(block.timestamp), true);
+        int32 x = int32(uint32(k % side));
+        int32 y = int32(uint32(k / side));
+        people[msg.sender] = Resident(name, x, y, MAX_ENERGY, 0, 0, 0, 0, uint40(block.timestamp), true);
         everyone.push(msg.sender);
         emit Joined(msg.sender, name, x, y);
     }
 
+    function _step(int32 x, int32 y, uint8 dir) internal pure returns (int32, int32) {
+        if (dir == 0) return (x, y - 1);
+        if (dir == 1) return (x + 1, y);
+        if (dir == 2) return (x, y + 1);
+        return (x - 1, y);
+    }
+
+    /// 0 = north (y-1), 1 = east, 2 = south, 3 = west. Only onto open, dry land.
     function move(uint8 dir) external {
         require(dir < 4, "bad direction");
         Resident storage r = _spend(1);
-        int256 x = int256(uint256(r.x));
-        int256 y = int256(uint256(r.y));
-        if (dir == 0) y -= 1;
-        else if (dir == 1) x += 1;
-        else if (dir == 2) y += 1;
-        else x -= 1;
-        require(x >= 0 && y >= 0 && x < int256(uint256(N)) && y < int256(uint256(N)), "edge of the world");
-        require(terrainAt(uint8(uint256(x)), uint8(uint256(y))) != Terrain.Water, "water");
-        r.x = uint8(uint256(x));
-        r.y = uint8(uint256(y));
-        emit Moved(msg.sender, r.x, r.y);
+        (int32 x, int32 y) = _step(r.x, r.y, dir);
+        require(_openAt(x, y), "edge of the world");
+        require(terrainAt(x, y) != Terrain.Water, "water");
+        r.x = x;
+        r.y = y;
+        emit Moved(msg.sender, x, y);
     }
 
-    function _take(uint8 x, uint8 y) internal returns (bool) {
-        Tile storage t = tiles[_key(x, y)];
+    function _take(int32 x, int32 y) internal returns (bool) {
+        Tile storage t = tiles[_pack(x, y)];
         uint8 s = _stock(t);
         if (s == 0) return false;
         // keep the partial regrowth already earned
@@ -220,34 +299,32 @@ contract World {
         return true;
     }
 
+    /// The only way resources enter the world.
     function gather() external {
         Resident storage r = _spend(3);
         Terrain here = terrainAt(r.x, r.y);
         if (here == Terrain.Forest) {
             require(_take(r.x, r.y), "no wood left here");
             r.wood += 1;
+            gathered[0] += 1;
             emit Gathered(msg.sender, uint8(Item.Wood), r.x, r.y);
             return;
         }
         if (here == Terrain.Rock) {
             require(_take(r.x, r.y), "no stone left here");
             r.stone += 1;
+            gathered[1] += 1;
             emit Gathered(msg.sender, uint8(Item.Stone), r.x, r.y);
             return;
         }
-        int8[4] memory dx = [int8(0), int8(1), int8(0), int8(-1)];
-        int8[4] memory dy = [int8(-1), int8(0), int8(1), int8(0)];
         bool nearWater;
-        for (uint256 i = 0; i < 4; i++) {
-            int256 nx = int256(uint256(r.x)) + dx[i];
-            int256 ny = int256(uint256(r.y)) + dy[i];
-            if (nx < 0 || ny < 0 || nx >= int256(uint256(N)) || ny >= int256(uint256(N))) continue;
-            uint8 wx = uint8(uint256(nx));
-            uint8 wy = uint8(uint256(ny));
-            if (terrainAt(wx, wy) != Terrain.Water) continue;
+        for (uint8 d = 0; d < 4; d++) {
+            (int32 wx, int32 wy) = _step(r.x, r.y, d);
+            if (!_openAt(wx, wy) || terrainAt(wx, wy) != Terrain.Water) continue;
             nearWater = true;
             if (_take(wx, wy)) {
                 r.food += 1;
+                gathered[2] += 1;
                 emit Gathered(msg.sender, uint8(Item.Food), wx, wy);
                 return;
             }
@@ -259,6 +336,7 @@ contract World {
         Resident storage r = _spend(0);
         require(r.food > 0, "no food");
         r.food -= 1;
+        burned[2] += 1;
         uint256 e = uint256(r.energy) + 25;
         r.energy = e > MAX_ENERGY ? MAX_ENERGY : uint8(e);
         if (r.energy == MAX_ENERGY) r.lastTs = uint40(block.timestamp);
@@ -270,16 +348,59 @@ contract World {
         require(r.joined, "join first");
         require(r.wood >= 5 && r.stone >= 3, "need 5 wood and 3 stone");
         require(terrainAt(r.x, r.y) == Terrain.Grass, "build on grass");
-        Tile storage t = tiles[_key(r.x, r.y)];
+        Tile storage t = tiles[_pack(r.x, r.y)];
         require(t.house == address(0), "already a house here");
         _spend(10);
         r.wood -= 5;
         r.stone -= 3;
+        burned[0] += 5;
+        burned[1] += 3;
         r.houses += 1;
         t.house = msg.sender;
         emit Built(msg.sender, r.x, r.y);
     }
 
+    /// Open the chunk next to the one you stand in. You must stand on the edge facing it.
+    /// Burns 10 wood + 10 stone and 20 energy.
+    function openChunk(int32 cx, int32 cy) external {
+        require(!isOpen(cx, cy), "already open");
+        Resident storage r = people[msg.sender];
+        require(r.joined, "join first");
+        int32 rcx = chunkOf(r.x);
+        int32 rcy = chunkOf(r.y);
+        int32 lx = r.x - rcx * CHUNK;
+        int32 ly = r.y - rcy * CHUNK;
+        bool edge = (cx == rcx + 1 && cy == rcy && lx == CHUNK - 1) || (cx == rcx - 1 && cy == rcy && lx == 0)
+            || (cy == rcy + 1 && cx == rcx && ly == CHUNK - 1) || (cy == rcy - 1 && cx == rcx && ly == 0);
+        require(edge, "stand on the edge next to it");
+        require(r.wood >= OPEN_WOOD && r.stone >= OPEN_STONE, "need 10 wood and 10 stone");
+        _spend(OPEN_ENERGY);
+        r.wood -= OPEN_WOOD;
+        r.stone -= OPEN_STONE;
+        burned[0] += OPEN_WOOD;
+        burned[1] += OPEN_STONE;
+        _open(cx, cy);
+        emit ChunkOpened(msg.sender, cx, cy);
+    }
+
+    function _bag(Resident storage r, uint8 item) internal view returns (uint32) {
+        return item == 0 ? r.wood : item == 1 ? r.stone : r.food;
+    }
+
+    function _setBag(Resident storage r, uint8 item, uint32 v) internal {
+        if (item == 0) r.wood = v;
+        else if (item == 1) r.stone = v;
+        else r.food = v;
+    }
+
+    function _transfer(Resident storage a, Resident storage b, uint8 item, uint32 amount) internal {
+        uint32 have = _bag(a, item);
+        require(have >= amount, item == 0 ? "not enough wood" : item == 1 ? "not enough stone" : "not enough food");
+        _setBag(a, item, have - amount);
+        _setBag(b, item, _bag(b, item) + amount);
+    }
+
+    /// Hand items to a resident on your tile or next to it.
     function give(address to, uint8 item, uint32 amount) external {
         require(item < 3, "bad item");
         require(amount > 0, "nothing to give");
@@ -287,22 +408,10 @@ contract World {
         Resident storage r = _spend(1);
         Resident storage o = people[to];
         require(o.joined, "no such resident");
-        uint8 ddx = r.x > o.x ? r.x - o.x : o.x - r.x;
-        uint8 ddy = r.y > o.y ? r.y - o.y : o.y - r.y;
+        int32 ddx = r.x > o.x ? r.x - o.x : o.x - r.x;
+        int32 ddy = r.y > o.y ? r.y - o.y : o.y - r.y;
         require(ddx <= 1 && ddy <= 1, "too far");
-        if (item == 0) {
-            require(r.wood >= amount, "not enough wood");
-            r.wood -= amount;
-            o.wood += amount;
-        } else if (item == 1) {
-            require(r.stone >= amount, "not enough stone");
-            r.stone -= amount;
-            o.stone += amount;
-        } else {
-            require(r.food >= amount, "not enough food");
-            r.food -= amount;
-            o.food += amount;
-        }
+        _transfer(r, o, item, amount);
         emit Gave(msg.sender, to, item, amount);
     }
 
@@ -310,5 +419,67 @@ contract World {
         require(people[msg.sender].joined, "join first");
         require(text.length > 0 && text.length <= 140, "text 1-140 bytes");
         emit Said(msg.sender, text);
+    }
+
+    // ---------------------------------------------------------- extensions
+
+    /// Let `module` (any contract or address) move your items to other residents, or stop it.
+    function approve(address module, bool ok) external {
+        require(people[msg.sender].joined, "join first");
+        approved[msg.sender][module] = ok;
+        emit ModuleApproved(msg.sender, module, ok);
+    }
+
+    /// Called by a module (msg.sender). Items only change hands; none are created.
+    ///  - from a resident who approved the module, to another resident or into the module;
+    ///  - from the module's own balance (from == module) to any resident.
+    function moveItems(address from, address to, uint8 item, uint32 amount) external {
+        require(item < 3, "bad item");
+        require(amount > 0, "nothing to move");
+        require(from != to, "same holder");
+        if (from == msg.sender) {
+            require(held[msg.sender][item] >= amount, "module has too few");
+            Resident storage b = people[to];
+            require(b.joined, "no such resident");
+            held[msg.sender][item] -= amount;
+            _setBag(b, item, _bag(b, item) + amount);
+        } else {
+            require(approved[from][msg.sender], "not approved by the owner of the items");
+            Resident storage a = people[from];
+            require(a.joined, "no such resident");
+            if (to == msg.sender) {
+                uint32 have = _bag(a, item);
+                require(have >= amount, item == 0 ? "not enough wood" : item == 1 ? "not enough stone" : "not enough food");
+                _setBag(a, item, have - amount);
+                held[msg.sender][item] += amount;
+            } else {
+                Resident storage b = people[to];
+                require(b.joined, "no such resident");
+                _transfer(a, b, item, amount);
+            }
+        }
+        emit ItemsMoved(msg.sender, from, to, item, amount);
+    }
+
+    /// Called by a module: destroy items from its own balance (e.g. to craft its own goods).
+    function burnItems(uint8 item, uint32 amount) external {
+        require(item < 3, "bad item");
+        require(amount > 0, "nothing to burn");
+        require(held[msg.sender][item] >= amount, "module has too few");
+        held[msg.sender][item] -= amount;
+        burned[item] += amount;
+        emit ItemsBurned(msg.sender, item, amount);
+    }
+
+    /// Items a module holds: wood, stone, food.
+    function moduleItems(address module) external view returns (uint32 wood, uint32 stone, uint32 food) {
+        uint32[3] storage h = held[module];
+        return (h[0], h[1], h[2]);
+    }
+
+    /// A public note from a module (or anyone), for the world's feed.
+    function note(bytes calldata text) external {
+        require(text.length > 0 && text.length <= 280, "text 1-280 bytes");
+        emit Noted(msg.sender, text);
     }
 }
